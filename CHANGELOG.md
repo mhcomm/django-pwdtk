@@ -1,8 +1,45 @@
 # [Changelog](https://github.com/mhcomm/django-pwdtk/releases)
 
-## [v2.0.6](https://github.com/mhcomm/django-pwdtk/compare/v2.0.4...v2.0.6)
+## [v2.0.6](https://github.com/mhcomm/django-pwdtk/compare/v2.0.5...v2.0.6)
 * Validators read PWDTK settings at use time instead of at construction, so runtime
   settings changes apply without restarting. Explicit validator options still take precedence.
+* Drop the six dependency: it was never declared and python-dateutil 4.0.0 no longer
+  provides it, which broke the import on python 3.12
+
+## [v2.0.5](https://github.com/mhcomm/django-pwdtk/compare/v2.0.4...v2.0.5)
+* Add PWDTK_FORCE_RENEW_ON_FIRST_LOGIN to force a password renewal on the first login
+  - The pwdtk.W001 system check (and a PwdtkConfigWarning for PwdData.force_renew) reports
+    a renewal demanded without PasswordAgeValidator active, as only that validator lifts it
+  - The three password renewal modes are documented in the README
+* Add PwdData.unlock to lift a lockout before its expiry
+  - Unlike the reset after a successful login, it also clears locked_until
+  - The account lockout is documented in the README
+* Remove the unreachable recursion_depth helper and MiddlewareMixin fallback
+* CI: test the django LTS releases (2.2, 3.2, 4.2, 5.2) on python 3.8 to 3.12;
+  python 3.7 and django 3.1 leave the matrix
+* CI: report the test coverage on pull requests and in the README badge, replace the
+  travis badge with the github actions one
+
+## [v2.0.4](https://github.com/mhcomm/django-pwdtk/compare/v2.0.3...v2.0.4)
+* Drop the python 2 compatibility code (future and __future__ imports)
+* Add PwdData.force_renew to manually force a password renewal on the next login
+* Fix compute_must_renew: a renewal already flagged in must_renew is honoured, and
+  PWDTK_PASSWD_AGE no longer short-circuits the check
+* Stop reading PwdtkSettings during django initialization (AppConfig.ready and the
+  middleware constructor); the middleware no longer raises MiddlewareNotUsed when
+  pwdtk is disabled
+
+## [v2.0.3](https://github.com/mhcomm/django-pwdtk/compare/v2.0.2...v2.0.3)
+* Add french translations, shipped in the package (tag added retroactively on the commit matching the PyPI upload)
+
+## [v2.0.2](https://github.com/mhcomm/django-pwdtk/compare/v2.0.1...v2.0.2)
+* Refactor the incremental lockout: the failed login logic moves into a PwdData method
+  and the redundant lockout_count field is removed in favour of failed_logins
+
+## [v2.0.1](https://github.com/mhcomm/django-pwdtk/compare/v2.0.0...v2.0.1)
+* Fix aware_fail_time on python 3.8 with django 4 (zoneinfo needs python 3.9, fall
+  back to pytz)
+* Add python 3.9 to the test pipeline
 
 ## [v2.0.0](https://github.com/mhcomm/django-pwdtk/compare/v1.1.0...v2.0.0)
 * Version bump to 2.0.0
