@@ -1,12 +1,11 @@
 import importlib
-import six
 
 from django.conf import settings
 
 
 def _resolve_object_path(dotted_name):
 
-    if isinstance(dotted_name, six.string_types):
+    if isinstance(dotted_name, str):
 
         module_name, obj_name = dotted_name.rsplit(".", 1)
         module = importlib.import_module(module_name)
@@ -22,9 +21,10 @@ class PwdtkSettingsType(type):
 
 
 if getattr(settings, 'PWDTK_CUSTOM_SETTINGS_CLS', None):
-    class PwdtkSettings(six.with_metaclass(
-      _resolve_object_path(settings.PWDTK_CUSTOM_SETTINGS_CLS))):
-        pass
+    _settings_type = _resolve_object_path(settings.PWDTK_CUSTOM_SETTINGS_CLS)
 else:
-    class PwdtkSettings(six.with_metaclass(PwdtkSettingsType)):
-        pass
+    _settings_type = PwdtkSettingsType
+
+
+class PwdtkSettings(metaclass=_settings_type):
+    pass
