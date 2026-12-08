@@ -25,10 +25,7 @@ class PasswordHistoryValidator:
             error_messages (dict, optional): Custom error messages to override defaults.
                 Supported keys: 'password_reuse'
         """
-        self.history_length = (
-            history_length if history_length is not None
-            else PwdtkSettings.PWDTK_PASSWD_HISTORY_LEN
-        )
+        self._history_length = history_length
 
         self.error_messages = {
             'password_reuse': _(
@@ -38,6 +35,21 @@ class PasswordHistoryValidator:
 
         if error_messages:
             self.error_messages.update(error_messages)
+
+    @property
+    def history_length(self):
+        """Number of passwords to track.
+
+        The constructor value when given, else PWDTK_PASSWD_HISTORY_LEN
+        read at each access.
+        """
+        if self._history_length is not None:
+            return self._history_length
+        return PwdtkSettings.PWDTK_PASSWD_HISTORY_LEN
+
+    @history_length.setter
+    def history_length(self, value):
+        self._history_length = value
 
     def validate(self, password, user=None):
         """Check if password was previously used.
@@ -128,15 +140,8 @@ class RegexPasswordValidator:
                 Defaults to PWDTK_PASSWORD_DEFAULT_PATTERN_INFO from pwdtk settings.
             error_messages (dict, optional): Custom error messages to override defaults.
         """
-        self.pattern = (
-            pattern if pattern is not None
-            else getattr(PwdtkSettings, 'PWDTK_PASSWORD_ALLOWED_PATTERN', '')
-        )
-
-        self.pattern_info = (
-            pattern_info if pattern_info is not None
-            else getattr(PwdtkSettings, 'PWDTK_PASSWORD_DEFAULT_PATTERN_INFO', '')
-        )
+        self._pattern = pattern
+        self._pattern_info = pattern_info
 
         self.error_messages = {
             'password_regex': _(
@@ -146,6 +151,36 @@ class RegexPasswordValidator:
 
         if error_messages:
             self.error_messages.update(error_messages)
+
+    @property
+    def pattern(self):
+        """Regex pattern passwords must match.
+
+        The constructor value when given, else PWDTK_PASSWORD_ALLOWED_PATTERN
+        read at each access ('' when unset).
+        """
+        if self._pattern is not None:
+            return self._pattern
+        return getattr(PwdtkSettings, 'PWDTK_PASSWORD_ALLOWED_PATTERN', '')
+
+    @pattern.setter
+    def pattern(self, value):
+        self._pattern = value
+
+    @property
+    def pattern_info(self):
+        """Human-readable explanation of the pattern.
+
+        The constructor value when given, else PWDTK_PASSWORD_DEFAULT_PATTERN_INFO
+        read at each access ('' when unset).
+        """
+        if self._pattern_info is not None:
+            return self._pattern_info
+        return getattr(PwdtkSettings, 'PWDTK_PASSWORD_DEFAULT_PATTERN_INFO', '')
+
+    @pattern_info.setter
+    def pattern_info(self, value):
+        self._pattern_info = value
 
     def validate(self, password, user=None):
         """Check if password matches the required regex pattern.
@@ -191,10 +226,7 @@ class PasswordAgeValidator:
             error_messages (dict, optional): Custom error messages.
                 Supported keys: 'password_not_changed'
         """
-        self.max_age = (
-            max_age if max_age is not None
-            else PwdtkSettings.PWDTK_PASSWD_AGE
-        )
+        self._max_age = max_age
         self.error_messages = {
             'password_not_changed': _(
                 "Your new password cannot be the same as your current password."
@@ -202,6 +234,21 @@ class PasswordAgeValidator:
         }
         if error_messages:
             self.error_messages.update(error_messages)
+
+    @property
+    def max_age(self):
+        """Max password age in seconds.
+
+        The constructor value when given, else PWDTK_PASSWD_AGE read at
+        each access.
+        """
+        if self._max_age is not None:
+            return self._max_age
+        return PwdtkSettings.PWDTK_PASSWD_AGE
+
+    @max_age.setter
+    def max_age(self, value):
+        self._max_age = value
 
     def validate(self, password, user=None):
         """Check if password actually changed.
