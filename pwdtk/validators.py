@@ -41,7 +41,7 @@ class PasswordHistoryValidator:
         """Number of passwords to track.
 
         The constructor value when given, else PWDTK_PASSWD_HISTORY_LEN
-        read at each access, so that runtime settings changes apply.
+        read at each access.
         """
         if self._history_length is not None:
             return self._history_length
@@ -157,8 +157,7 @@ class RegexPasswordValidator:
         """Regex pattern passwords must match.
 
         The constructor value when given, else PWDTK_PASSWORD_ALLOWED_PATTERN
-        read at each access ('' when unset), so that runtime settings changes
-        apply.
+        read at each access ('' when unset).
         """
         if self._pattern is not None:
             return self._pattern
@@ -173,8 +172,7 @@ class RegexPasswordValidator:
         """Human-readable explanation of the pattern.
 
         The constructor value when given, else PWDTK_PASSWORD_DEFAULT_PATTERN_INFO
-        read at each access ('' when unset), so that runtime settings changes
-        apply.
+        read at each access ('' when unset).
         """
         if self._pattern_info is not None:
             return self._pattern_info
@@ -242,7 +240,7 @@ class PasswordAgeValidator:
         """Max password age in seconds.
 
         The constructor value when given, else PWDTK_PASSWD_AGE read at
-        each access, so that runtime settings changes apply.
+        each access.
         """
         if self._max_age is not None:
             return self._max_age
