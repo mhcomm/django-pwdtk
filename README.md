@@ -11,13 +11,13 @@
 | pwdtk/auth\_backends\_settings.py |        4 |        0 |     100% |           |
 | pwdtk/checks.py                   |       12 |        0 |     100% |           |
 | pwdtk/exceptions.py               |        6 |        0 |     100% |           |
-| pwdtk/helpers.py                  |       17 |        0 |     100% |           |
+| pwdtk/helpers.py                  |       16 |        0 |     100% |           |
 | pwdtk/middlewares.py              |       20 |        0 |     100% |           |
 | pwdtk/models.py                   |      111 |        0 |     100% |           |
 | pwdtk/settings.py                 |       29 |        0 |     100% |           |
 | pwdtk/signals.py                  |        2 |        0 |     100% |           |
-| pwdtk/validators.py               |       84 |        0 |     100% |           |
-| **TOTAL**                         |  **342** |    **0** | **100%** |           |
+| pwdtk/validators.py               |      116 |        0 |     100% |           |
+| **TOTAL**                         |  **373** |    **0** | **100%** |           |
 
 
 ## Setup coverage badge
