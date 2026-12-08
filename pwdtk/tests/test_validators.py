@@ -239,12 +239,7 @@ LETTERS_INFO = 'Lowercase letters only.'
 
 
 class MutableSettingsType(type):
-    """Metaclass of a custom pwdtk settings class whose values can change.
-
-    Mirrors what a PWDTK_CUSTOM_SETTINGS_CLS metaclass does: every
-    attribute access on the class is answered from a store that may be
-    updated at any time.
-    """
+    """Stand-in for a PWDTK_CUSTOM_SETTINGS_CLS whose values change at runtime."""
 
     def __getattr__(cls, key):
         try:
@@ -254,6 +249,7 @@ class MutableSettingsType(type):
 
 
 class MutableSettings(metaclass=MutableSettingsType):
+    """Settings class answering every attribute from the mutable `values` dict."""
     values = {}
 
 
@@ -261,12 +257,13 @@ class MutableSettings(metaclass=MutableSettingsType):
 class RuntimeSettingsChangeTest(TestCase):
     """The default validators follow PWDTK settings changed after they were built.
 
-    get_default_password_validators() is cached per process and Django only
-    clears that cache when AUTH_PASSWORD_VALIDATORS itself changes, so the
-    instances built in setUp survive every PWDTK_* override below.
+    Django caches the validator instances per process and only drops them
+    when AUTH_PASSWORD_VALIDATORS itself changes, so the instances built in
+    setUp survive every PWDTK_* override below.
     """
 
     def setUp(self):
+        """Create a user with pwdtk data and pick up the cached validators."""
         self.User = get_user_model()
         self.user = self.User.objects.create_user(
             username='testuser',
@@ -281,6 +278,7 @@ class RuntimeSettingsChangeTest(TestCase):
 
     @staticmethod
     def _get_validator(validators, validator_cls):
+        """Return the single instance of validator_cls among validators."""
         matches = [val for val in validators if isinstance(val, validator_cls)]
         assert len(matches) == 1
         return matches[0]
@@ -293,11 +291,13 @@ class RuntimeSettingsChangeTest(TestCase):
         self.assertIs(self._get_validator(validators, PasswordAgeValidator), self.age_validator)
 
     def change_password(self, password):
+        """Set a new password and record it in the history."""
         self.user.set_password(password)
         self.user.save()
         self.history_validator.password_changed(password, self.user)
 
     def test_regex_pattern_follows_settings(self):
+        """Switching the pattern switches what is rejected and the error text."""
         with override_settings(PWDTK_PASSWORD_ALLOWED_PATTERN=DIGITS_PATTERN,
                                PWDTK_PASSWORD_DEFAULT_PATTERN_INFO=DIGITS_INFO):
             self.assert_default_validators_unchanged()
@@ -318,6 +318,7 @@ class RuntimeSettingsChangeTest(TestCase):
             self.assertEqual(self.regex_validator.get_help_text(), LETTERS_INFO)
 
     def test_regex_empty_pattern_disables_check(self):
+        """An empty pattern set at runtime disables the check."""
         with override_settings(PWDTK_PASSWORD_ALLOWED_PATTERN=DIGITS_PATTERN):
             with self.assertRaises(ValidationError):
                 self.regex_validator.validate('abc')
@@ -328,6 +329,7 @@ class RuntimeSettingsChangeTest(TestCase):
             self.regex_validator.validate('')
 
     def test_history_length_follows_settings(self):
+        """The history truncation, error and help texts follow the length setting."""
         with override_settings(PWDTK_PASSWD_HISTORY_LEN=2):
             self.assert_default_validators_unchanged()
             for password in ('password1', 'password2', 'password3'):
@@ -355,6 +357,7 @@ class RuntimeSettingsChangeTest(TestCase):
             self.assertIn('last 1 passwords', self.history_validator.get_help_text())
 
     def test_max_age_follows_settings(self):
+        """compute_must_renew() follows the age setting, 0 still meaning never."""
         ten_days = 10 * 24 * 60 * 60
         self.pwd_data.last_change_time = timezone.now() - datetime.timedelta(seconds=ten_days)
 
@@ -374,6 +377,7 @@ class RuntimeSettingsChangeTest(TestCase):
             self.assertFalse(self.pwd_data.compute_must_renew())
 
     def test_explicit_options_ignore_settings(self):
+        """A validator built with explicit options keeps them whatever the settings."""
         history_validator = PasswordHistoryValidator(history_length=7)
         regex_validator = RegexPasswordValidator(pattern=DIGITS_PATTERN, pattern_info=DIGITS_INFO)
         age_validator = PasswordAgeValidator(max_age=1234)
@@ -398,6 +402,7 @@ class RuntimeSettingsChangeTest(TestCase):
             self.assertEqual(self.age_validator.max_age, 5678)
 
     def test_attribute_assignment_overrides_settings(self):
+        """Assigning an attribute overrides the setting, as before 2.0.6."""
         # Fresh instances: the cached default validators are shared by every test.
         history_validator = PasswordHistoryValidator()
         regex_validator = RegexPasswordValidator()
@@ -422,6 +427,7 @@ class RuntimeSettingsChangeTest(TestCase):
             self.assertEqual(age_validator.max_age, 42)
 
     def test_custom_settings_class_values_change_between_calls(self):
+        """A custom settings class is read again at each use."""
         MutableSettings.values = {
             'PWDTK_PASSWORD_ALLOWED_PATTERN': DIGITS_PATTERN,
             'PWDTK_PASSWORD_DEFAULT_PATTERN_INFO': DIGITS_INFO,

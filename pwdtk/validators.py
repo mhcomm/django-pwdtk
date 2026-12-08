@@ -40,9 +40,8 @@ class PasswordHistoryValidator:
     def history_length(self):
         """Number of passwords to track.
 
-        The explicit constructor value when given, else the live
-        PWDTK_PASSWD_HISTORY_LEN setting, read on each access so that
-        runtime settings changes apply without rebuilding the validator.
+        The constructor value when given, else PWDTK_PASSWD_HISTORY_LEN
+        read at each access, so that runtime settings changes apply.
         """
         if self._history_length is not None:
             return self._history_length
@@ -157,10 +156,9 @@ class RegexPasswordValidator:
     def pattern(self):
         """Regex pattern passwords must match.
 
-        The explicit constructor value when given, else the live
-        PWDTK_PASSWORD_ALLOWED_PATTERN setting ('' when unset), read on
-        each access so that runtime settings changes apply without
-        rebuilding the validator.
+        The constructor value when given, else PWDTK_PASSWORD_ALLOWED_PATTERN
+        read at each access ('' when unset), so that runtime settings changes
+        apply.
         """
         if self._pattern is not None:
             return self._pattern
@@ -174,8 +172,9 @@ class RegexPasswordValidator:
     def pattern_info(self):
         """Human-readable explanation of the pattern.
 
-        The explicit constructor value when given, else the live
-        PWDTK_PASSWORD_DEFAULT_PATTERN_INFO setting ('' when unset).
+        The constructor value when given, else PWDTK_PASSWORD_DEFAULT_PATTERN_INFO
+        read at each access ('' when unset), so that runtime settings changes
+        apply.
         """
         if self._pattern_info is not None:
             return self._pattern_info
@@ -242,9 +241,8 @@ class PasswordAgeValidator:
     def max_age(self):
         """Max password age in seconds.
 
-        The explicit constructor value when given, else the live
-        PWDTK_PASSWD_AGE setting, read on each access so that runtime
-        settings changes apply without rebuilding the validator.
+        The constructor value when given, else PWDTK_PASSWD_AGE read at
+        each access, so that runtime settings changes apply.
         """
         if self._max_age is not None:
             return self._max_age
