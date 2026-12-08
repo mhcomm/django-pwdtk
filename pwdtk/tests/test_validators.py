@@ -1,8 +1,10 @@
 import datetime
+from unittest import mock
 
 from django.core.exceptions import ValidationError
 from django.test import TestCase, override_settings
 from django.contrib.auth import get_user_model
+from django.contrib.auth.password_validation import get_default_password_validators
 from django.utils import timezone
 
 from pwdtk.validators import RegexPasswordValidator, PasswordHistoryValidator, PasswordAgeValidator
@@ -220,3 +222,233 @@ class PasswordAgeValidatorTest(TestCase):
     def test_get_help_text(self):
         """The help text tells that the password must actually change."""
         self.assertIn("current password", self.validator.get_help_text())
+
+
+# ------------------- Runtime settings changes --------
+
+PWDTK_VALIDATORS = [
+    {'NAME': 'pwdtk.validators.PasswordHistoryValidator'},
+    {'NAME': 'pwdtk.validators.RegexPasswordValidator'},
+    {'NAME': 'pwdtk.validators.PasswordAgeValidator'},
+]
+
+DIGITS_PATTERN = r'^\d+$'
+DIGITS_INFO = 'Digits only.'
+LETTERS_PATTERN = r'^[a-z]+$'
+LETTERS_INFO = 'Lowercase letters only.'
+
+
+class MutableSettingsType(type):
+    """Metaclass of a custom pwdtk settings class whose values can change.
+
+    Mirrors what a PWDTK_CUSTOM_SETTINGS_CLS metaclass does: every
+    attribute access on the class is answered from a store that may be
+    updated at any time.
+    """
+
+    def __getattr__(cls, key):
+        try:
+            return cls.values[key]
+        except KeyError:
+            raise AttributeError(key)
+
+
+class MutableSettings(metaclass=MutableSettingsType):
+    values = {}
+
+
+@override_settings(AUTH_PASSWORD_VALIDATORS=PWDTK_VALIDATORS)
+class RuntimeSettingsChangeTest(TestCase):
+    """The default validators follow PWDTK settings changed after they were built.
+
+    get_default_password_validators() is cached per process and Django only
+    clears that cache when AUTH_PASSWORD_VALIDATORS itself changes, so the
+    instances built in setUp survive every PWDTK_* override below.
+    """
+
+    def setUp(self):
+        self.User = get_user_model()
+        self.user = self.User.objects.create_user(
+            username='testuser',
+            email='test@example.com',
+            password='password0',
+        )
+        self.pwd_data = PwdData.get_or_create_for_user(self.user)
+        validators = get_default_password_validators()
+        self.history_validator = self._get_validator(validators, PasswordHistoryValidator)
+        self.regex_validator = self._get_validator(validators, RegexPasswordValidator)
+        self.age_validator = self._get_validator(validators, PasswordAgeValidator)
+
+    @staticmethod
+    def _get_validator(validators, validator_cls):
+        matches = [val for val in validators if isinstance(val, validator_cls)]
+        assert len(matches) == 1
+        return matches[0]
+
+    def assert_default_validators_unchanged(self):
+        """The cached validator instances are still the ones built in setUp."""
+        validators = get_default_password_validators()
+        self.assertIs(self._get_validator(validators, PasswordHistoryValidator), self.history_validator)
+        self.assertIs(self._get_validator(validators, RegexPasswordValidator), self.regex_validator)
+        self.assertIs(self._get_validator(validators, PasswordAgeValidator), self.age_validator)
+
+    def change_password(self, password):
+        self.user.set_password(password)
+        self.user.save()
+        self.history_validator.password_changed(password, self.user)
+
+    def test_regex_pattern_follows_settings(self):
+        with override_settings(PWDTK_PASSWORD_ALLOWED_PATTERN=DIGITS_PATTERN,
+                               PWDTK_PASSWORD_DEFAULT_PATTERN_INFO=DIGITS_INFO):
+            self.assert_default_validators_unchanged()
+            self.regex_validator.validate('123')
+            with self.assertRaises(ValidationError) as ctx:
+                self.regex_validator.validate('abc')
+            self.assertIn(DIGITS_INFO, ctx.exception.messages[0])
+            self.assertEqual(self.regex_validator.get_help_text(), DIGITS_INFO)
+
+        with override_settings(PWDTK_PASSWORD_ALLOWED_PATTERN=LETTERS_PATTERN,
+                               PWDTK_PASSWORD_DEFAULT_PATTERN_INFO=LETTERS_INFO):
+            self.assert_default_validators_unchanged()
+            self.regex_validator.validate('abc')
+            with self.assertRaises(ValidationError) as ctx:
+                self.regex_validator.validate('123')
+            self.assertIn(LETTERS_INFO, ctx.exception.messages[0])
+            self.assertNotIn(DIGITS_INFO, ctx.exception.messages[0])
+            self.assertEqual(self.regex_validator.get_help_text(), LETTERS_INFO)
+
+    def test_regex_empty_pattern_disables_check(self):
+        with override_settings(PWDTK_PASSWORD_ALLOWED_PATTERN=DIGITS_PATTERN):
+            with self.assertRaises(ValidationError):
+                self.regex_validator.validate('abc')
+
+        with override_settings(PWDTK_PASSWORD_ALLOWED_PATTERN=''):
+            self.assert_default_validators_unchanged()
+            self.regex_validator.validate('abc')
+            self.regex_validator.validate('')
+
+    def test_history_length_follows_settings(self):
+        with override_settings(PWDTK_PASSWD_HISTORY_LEN=2):
+            self.assert_default_validators_unchanged()
+            for password in ('password1', 'password2', 'password3'):
+                self.change_password(password)
+            self.assertEqual(len(self.pwd_data.password_history), 2)
+            self.assertIn('last 2 passwords', self.history_validator.get_help_text())
+            with self.assertRaises(ValidationError) as ctx:
+                self.history_validator.validate('password3', self.user)
+            self.assertIn('last 2 passwords', ctx.exception.messages[0])
+
+        with override_settings(PWDTK_PASSWD_HISTORY_LEN=4):
+            self.assert_default_validators_unchanged()
+            for password in ('password4', 'password5', 'password6'):
+                self.change_password(password)
+            self.assertEqual(len(self.pwd_data.password_history), 4)
+            self.assertIn('last 4 passwords', self.history_validator.get_help_text())
+            with self.assertRaises(ValidationError) as ctx:
+                self.history_validator.validate('password6', self.user)
+            self.assertIn('last 4 passwords', ctx.exception.messages[0])
+
+        with override_settings(PWDTK_PASSWD_HISTORY_LEN=1):
+            self.assert_default_validators_unchanged()
+            self.change_password('password7')
+            self.assertEqual(len(self.pwd_data.password_history), 1)
+            self.assertIn('last 1 passwords', self.history_validator.get_help_text())
+
+    def test_max_age_follows_settings(self):
+        ten_days = 10 * 24 * 60 * 60
+        self.pwd_data.last_change_time = timezone.now() - datetime.timedelta(seconds=ten_days)
+
+        with override_settings(PWDTK_PASSWD_AGE=3 * ten_days):
+            self.assert_default_validators_unchanged()
+            self.assertEqual(self.age_validator.max_age, 3 * ten_days)
+            self.assertFalse(self.pwd_data.compute_must_renew())
+
+        with override_settings(PWDTK_PASSWD_AGE=ten_days // 2):
+            self.assert_default_validators_unchanged()
+            self.assertEqual(self.age_validator.max_age, ten_days // 2)
+            self.assertTrue(self.pwd_data.compute_must_renew())
+
+        with override_settings(PWDTK_PASSWD_AGE=0):
+            self.assert_default_validators_unchanged()
+            self.assertEqual(self.age_validator.max_age, 0)
+            self.assertFalse(self.pwd_data.compute_must_renew())
+
+    def test_explicit_options_ignore_settings(self):
+        history_validator = PasswordHistoryValidator(history_length=7)
+        regex_validator = RegexPasswordValidator(pattern=DIGITS_PATTERN, pattern_info=DIGITS_INFO)
+        age_validator = PasswordAgeValidator(max_age=1234)
+
+        with override_settings(PWDTK_PASSWD_HISTORY_LEN=2,
+                               PWDTK_PASSWORD_ALLOWED_PATTERN=LETTERS_PATTERN,
+                               PWDTK_PASSWORD_DEFAULT_PATTERN_INFO=LETTERS_INFO,
+                               PWDTK_PASSWD_AGE=5678):
+            self.assertEqual(history_validator.history_length, 7)
+            self.assertIn('last 7 passwords', history_validator.get_help_text())
+            self.assertEqual(regex_validator.pattern, DIGITS_PATTERN)
+            self.assertEqual(regex_validator.pattern_info, DIGITS_INFO)
+            regex_validator.validate('123')
+            with self.assertRaises(ValidationError) as ctx:
+                regex_validator.validate('abc')
+            self.assertIn(DIGITS_INFO, ctx.exception.messages[0])
+            self.assertEqual(age_validator.max_age, 1234)
+
+            # The settings-backed instances see the override, the explicit ones do not.
+            self.assertEqual(self.history_validator.history_length, 2)
+            self.assertEqual(self.regex_validator.pattern, LETTERS_PATTERN)
+            self.assertEqual(self.age_validator.max_age, 5678)
+
+    def test_attribute_assignment_overrides_settings(self):
+        # Fresh instances: the cached default validators are shared by every test.
+        history_validator = PasswordHistoryValidator()
+        regex_validator = RegexPasswordValidator()
+        age_validator = PasswordAgeValidator()
+
+        with override_settings(PWDTK_PASSWD_HISTORY_LEN=2,
+                               PWDTK_PASSWORD_ALLOWED_PATTERN=LETTERS_PATTERN,
+                               PWDTK_PASSWORD_DEFAULT_PATTERN_INFO=LETTERS_INFO,
+                               PWDTK_PASSWD_AGE=5678):
+            self.assertEqual(history_validator.history_length, 2)
+            self.assertEqual(regex_validator.pattern, LETTERS_PATTERN)
+            self.assertEqual(regex_validator.pattern_info, LETTERS_INFO)
+            self.assertEqual(age_validator.max_age, 5678)
+
+            history_validator.history_length = 9
+            regex_validator.pattern = DIGITS_PATTERN
+            regex_validator.pattern_info = DIGITS_INFO
+            age_validator.max_age = 42
+            self.assertEqual(history_validator.history_length, 9)
+            self.assertEqual(regex_validator.pattern, DIGITS_PATTERN)
+            self.assertEqual(regex_validator.pattern_info, DIGITS_INFO)
+            self.assertEqual(age_validator.max_age, 42)
+
+    def test_custom_settings_class_values_change_between_calls(self):
+        MutableSettings.values = {
+            'PWDTK_PASSWORD_ALLOWED_PATTERN': DIGITS_PATTERN,
+            'PWDTK_PASSWORD_DEFAULT_PATTERN_INFO': DIGITS_INFO,
+            'PWDTK_PASSWD_HISTORY_LEN': 2,
+            'PWDTK_PASSWD_AGE': 100,
+        }
+        with mock.patch('pwdtk.validators.PwdtkSettings', MutableSettings):
+            regex_validator = RegexPasswordValidator()
+            history_validator = PasswordHistoryValidator()
+            age_validator = PasswordAgeValidator()
+
+            regex_validator.validate('123')
+            with self.assertRaises(ValidationError) as ctx:
+                regex_validator.validate('abc')
+            self.assertIn(DIGITS_INFO, ctx.exception.messages[0])
+            self.assertEqual(history_validator.history_length, 2)
+            self.assertEqual(age_validator.max_age, 100)
+
+            MutableSettings.values = {
+                'PWDTK_PASSWORD_ALLOWED_PATTERN': LETTERS_PATTERN,
+                'PWDTK_PASSWORD_DEFAULT_PATTERN_INFO': LETTERS_INFO,
+                'PWDTK_PASSWD_HISTORY_LEN': 5,
+                'PWDTK_PASSWD_AGE': 200,
+            }
+            regex_validator.validate('abc')
+            with self.assertRaises(ValidationError) as ctx:
+                regex_validator.validate('123')
+            self.assertIn(LETTERS_INFO, ctx.exception.messages[0])
+            self.assertEqual(history_validator.history_length, 5)
+            self.assertEqual(age_validator.max_age, 200)
